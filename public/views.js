@@ -246,7 +246,8 @@ export function panel(title,content) {
 export const fmt = n => (Math.round(n*100)/100 || 0).toLocaleString('zh-TW',{maximumFractionDigits:2});
 function amountLine(r){
   if(r.price==null)return '<p>舊制訂單 · 按原積分規則處理</p>';
-  const final=r.commission==null?'':r.outcome==='reversed'?' · 已退貨，全額沖回':' · 核准分潤 NT$ '+fmt(r.commission);
+  const final=r.commission==null?'':r.outcome==='reversed'?' · 已退貨，全額沖回':
+    ' · 實付 NT$ '+fmt(r.paid)+' · 核准分潤 NT$ '+fmt(r.commission);
   return `<p>商品 NT$ ${fmt(r.price)} · 預估分潤 NT$ ${fmt(r.estimate)}${final}</p>`;
 }
 export function priceInput(price='',paid=false) {

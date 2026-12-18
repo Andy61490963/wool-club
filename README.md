@@ -90,6 +90,8 @@ GitHub Actions 在送往 `main` 的拉取請求和推送時執行 `npm ci`、語
 
 ## Railway 雲端環境
 
+推送至 `main` 即觸發測試。通過後 Railway 自動部署至[正式網站](https://web-production-6ea45286.up.railway.app/)。拉取請求只執行測試。
+
 [Railway 設定與驗證](.railway/README.md) 說明如何連結專案、確認磁碟並檢查部署。雲端站和本機站各自儲存資料。雲端不會建立本機測試信，可選擇 Google Apps Script 或 Resend 寄送重設信。
 
 ## 開發與資料

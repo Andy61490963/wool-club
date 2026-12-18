@@ -2,6 +2,12 @@
 
 [專案設定](railway.ts) 定義一個名為 `wool` 的專案、一個 `web` 服務與一顆掛載至 `/data` 的 `wool-data` 持久磁碟。SQLite 由單一服務實例使用。磁碟上的資料會跨部署保留，仍應另外安排備份。
 
+## 日常發版
+
+推送到 `main` 後，[GitHub Actions](https://github.com/Andy61490963/wool-club/actions/workflows/ci.yml) 會跑測試。Railway 的 `web` 服務透過 GitHub App 監聽同一分支，已開啟 **Wait for CI**。測試成功才會自動部署，拉取請求只跑測試。
+
+查看發版時，比對 Actions 與 Railway 的提交版本，確認部署狀態為 `SUCCESS`，再檢查 [正式站健康狀態](https://web-production-6ea45286.up.railway.app/healthz)。日常發版不用執行 `railway up`，也不用在 GitHub 儲存 Railway 金鑰。
+
 ## 檢查連線與設定
 
 在含有 `server.js` 的 `wool` 資料夾開啟 PowerShell，使用 Node.js 24 與 [Railway CLI](https://railway.com/agents/codex)。第一次在新電腦設定時，可執行 `npm install -g @railway/cli`，接著執行 `railway login` 並在瀏覽器授權。

@@ -38,6 +38,7 @@ try {
     await page.locator('[data-id=confirmed]').click();
     await page.locator('dialog').waitFor({state:'hidden'});
     await balance('19.95');
+    assert.match(await page.locator('.record').innerText(),/實付 NT\$ 399 · 核准分潤 NT\$ 19\.95/);
     await click('sample');
     await fill('price','200');
     await page.locator('#sample button.main').click();
