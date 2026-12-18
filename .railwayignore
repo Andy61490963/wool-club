@@ -1,0 +1,16 @@
+data/
+node_modules/
+.git/
+.railway/
+.env
+.env.*
+*.sqlite
+*.sqlite-*
+*.log
+*.zip
+*.pem
+*.key
+railway-plan*.json
+client_secret*.json
+mail/
+啟動網站.cmd

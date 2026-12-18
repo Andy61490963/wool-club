@@ -1,0 +1,20 @@
+{
+  "name": "wool-club",
+  "version": "0.3.0",
+  "description": "薅分論羊毛的獨立會員網站，使用蝦皮與酷澎模擬訂單",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "railway": "3.26.0"
+  },
+  "dependencies": {
+    "google-auth-library": "11.4.1"
+  }
+}
