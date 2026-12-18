@@ -180,7 +180,7 @@ async function change(path,body,message,tab,key) {
 }
 function taskPanel(r){
   show('回覆推薦任務',v.product(r)+
-   `<p class="muted">確認商品後，網站會產生一筆${v.platformName(r.platform)}模擬連結並交付給買家。${r.rule==='points'&&data.group.points>0?'本次交付將扣 1 分。':'本次交付不扣分。'}</p>
+   `<p class="muted">確認商品後，網站會產生一筆${v.platformName(r.platform)}模擬連結並交付給買家。${r.rule==='rotate'?'純輪值不計貢獻值。':r.price==null?'舊訂單沿用原積分規則。':'交付後先保留 '+v.fmt(r.estimate)+' 點，核准時依實付金額結算。未成交會解除保留。'}</p>
     <div class="row settle"><span data-until="${r.expiresAt}"></span>${uBtn('decline','婉拒並轉派',r.assignmentId,'link')}</div>
     ${uBtn('deliver','交付模擬連結',r.assignmentId,'btn main full')}`);
   clocks();
@@ -199,6 +199,11 @@ function updateUrlHint(){
   form.elements.url.placeholder=form.elements.platform.value==='coupang'?'https://www.tw.coupang.com/products/123':'https://shopee.tw/product/123/456';
 }
 document.addEventListener('change',e=>{if(e.target.name==='platform')updateUrlHint();});
+modal.addEventListener('input',({target})=>{
+  if(target.name==='price'||target.name==='paid'){
+    $('estimate').textContent=target.validity.valid?v.amountHint(target.valueAsNumber,target.name==='paid'):'請填 1 至 '+target.max+' 元的整數';
+  }
+});
 
 const actions={
   login(){
@@ -231,8 +236,8 @@ const actions={
   async confirm(){if(confirmAction)await confirmAction();},
   new(){
     show('建立群組',`<form id="new"><label>群組名稱<input name="name" required maxlength="40" placeholder="例如 日用品互助社"></label>
-      <label>配對方式<select name="mode"><option value="points">積分優先</option><option value="rotate">純輪值</option></select></label>
-      <p class="help">同一群組的蝦皮與酷澎需求會共用輪值與積分。群主之後可以變更配對方式。</p>${submit('建立群組')}</form>`);
+      <label>配對方式<select name="mode"><option value="points">分潤價值配對</option><option value="rotate">純輪值</option></select></label>
+      <p class="help">同一群組的蝦皮與酷澎需求會共用輪值與貢獻值。群主之後可以變更配對方式。</p>${submit('建立群組')}</form>`);
   },
   join(){
     show('加入群組',`<form id="join"><label>單次邀請碼<input name="code" maxlength="128" required autocomplete="off" placeholder="貼上群主分享的邀請碼"></label><p class="help">加入後，其他成員能看見你的暱稱與接案狀態。</p>${submit('加入群組')}</form>`);
@@ -267,7 +272,7 @@ const actions={
   },
   mode(){
     const mode=data.group.mode==='rotate'?'points':'rotate';
-    ask('變更配對方式','切換為「'+v.rules[mode]+'」後，原有分數會保留。已交付的需求依交付當時規則核對。','確認切換',()=>change('mode',{mode},'已切換為'+v.rules[mode]+'。'));
+    ask('變更配對方式','切換為「'+v.rules[mode]+'」後，原有貢獻值會保留。已交付的需求依交付當時規則核對。','確認切換',()=>change('mode',{mode},'已切換為'+v.rules[mode]+'。'));
   },
   async toggle(){
     const active=!data.group.active;
@@ -276,15 +281,15 @@ const actions={
     else await action();
   },
   rules(){
-    show('配對與積分規則',`<div class="explain"><h3>輪到誰推薦？</h3><p>略過本人與暫停接案的人。純輪值依排隊順序，積分優先則先看分數，同分再按順序。每第 3 次交付保留給輪值。</p>
-      <h3>積分如何變動？</h3><p>積分模式下，模擬核准本人購買加 1 分，上限 3 分。一般積分場有正分的推薦人交付時扣 1 分，保留輪值不扣分。退貨會沖回已取得的分數，已使用的分數可能變成負數。</p>
-      <h3>兩個平台，怎麼排隊？</h3><p>蝦皮與酷澎共用這個群組的積分和順序。不同群組獨立計算。每次成功交付後排回隊尾，純輪值不計分。</p>
+    show('分潤價值配對規則',`<div class="explain"><h3>輪到誰推薦？</h3><p>略過本人和暫停接案者。先找可用貢獻值足夠且最接近預估分潤的群友。沒有人足額時選可用值最高者。同分時等最久的人優先，每第 3 次交付也按輪序，新手可參加。</p>
+      <h3>貢獻值如何結算？</h3><p>交付後先保留預估分潤。模擬核准時以實付金額的 5% 結算，每 1 元分潤讓買家加 1 點、推薦人扣 1 點，輪值保留場也適用。未成交或無法確認買家就解除保留。退貨時雙方全額沖回。餘額可為負，無須付款，點數不能換現金。</p>
+      <h3>兩個平台，怎麼排隊？</h3><p>蝦皮與酷澎共用這個群組的貢獻值和順序。不同群組獨立計算。每次成功交付後排回隊尾，純輪值不計分。</p>
       <h3>沒人回覆怎麼辦？</h3><p>每群同時處理一筆配對，每人有 2 分鐘回覆。逾時或婉拒就改派，最多找 3 人。無人可接時可再提出需求。</p></div>`);
   },
   compose(){compose();},
   again(id){compose(data.requests.find(r=>r.id===id));},
   sample(){
-    show('模擬成員提需求',`<form id="sample">${v.platformSelector('coupang')}<p class="help">由示範群的虛擬成員提出購物需求。系統會照目前的輪序和積分配對，可能由你或其他成員推薦。</p>${submit('模擬提需求')}</form>`);
+    show('模擬成員提需求',`<form id="sample">${v.platformSelector('coupang')}${v.priceInput(200)}<p class="help">由示範群的虛擬成員提出購物需求。系統會照目前的輪序和分潤價值配對，可能由你或其他成員推薦。</p>${submit('模擬提需求')}</form>`);
     $('sample').dataset.key=uid();
   },
   detail(id){
@@ -298,12 +303,17 @@ const actions={
   async decline(id){await change('tasks/'+id+'/decline',{},'已婉拒這筆任務，未扣分。','tasks');},
   cancel(id){ask('取消需求','取消後，這一筆需求將停止配對。','確認取消',()=>change('requests/'+id+'/cancel',{},'已取消需求。'));},
   async outcome(outcome){
-    const old=data.group.points;
-    await change('requests/'+checkoutId+'/outcome',{outcome},null,'requests');
-    const plus=data.group.points-old;
-    toast(outcome==='confirmed'?'模擬核准成功。'+(plus>0?'群內積分 +1。': '本次未增加積分。'):'模擬訂單已結案，未加分。');
+    const id=checkoutId, body={outcome};
+    const input=modal.querySelector('[name=paid]');
+    if(outcome==='confirmed' && input){
+      if(!input.reportValidity())return;
+      body.paid=input.valueAsNumber;
+    }
+    await change('requests/'+id+'/outcome',body,null,'requests');
+    const earned=data.events.find(e=>e.id===id&&e.kind==='earn');
+    toast(earned?'模擬核准成功，貢獻值 +'+v.fmt(earned.delta)+' 點。':'模擬訂單已結案，貢獻值不變。');
   },
-  refund(id){ask('模擬退貨','這筆訂單的買家積分將依原始入帳數沖回，原推薦機會仍算已交付。','確認退貨',()=>change('requests/'+id+'/outcome',{outcome:'reversed'},'已模擬退貨，請查看積分明細。','requests'));}
+  refund(id){ask('模擬退貨','依原交易沖回貢獻值。新制會扣回買家所得並返還推薦人扣點，純輪值不計點。','確認退貨',()=>change('requests/'+id+'/outcome',{outcome:'reversed'},'已模擬退貨，請查看貢獻明細。','requests'));}
 };
 
 document.addEventListener('click',e=>{
@@ -323,6 +333,7 @@ document.addEventListener('click',e=>{
 document.addEventListener('submit',e=>{
   e.preventDefault();
   const form=e.target, body=Object.fromEntries(new FormData(form));
+  if(form.id==='sample'||form.id==='compose')body.price=form.elements.price.valueAsNumber;
   run(async()=>{
     switch(form.id){
       case 'auth': {

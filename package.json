@@ -9,9 +9,11 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "test:browser": "node checks/購物流程.js"
   },
   "devDependencies": {
+    "playwright": "1.66.0",
     "railway": "3.26.0"
   },
   "dependencies": {

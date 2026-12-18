@@ -15,7 +15,7 @@ const art = `<svg class="shopper" aria-hidden="true" viewBox="0 0 154 130"><use 
 const avatar = (name,n=0)=>`<span class="avatar c${n%5}" aria-hidden="true">${esc(Array.from(name).at(-1))}</span>`;
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 export const stamp = n=>new Date(n*1000).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
-export const rules = {points:'積分優先',reserved:'保留輪值',rotate:'純輪值'};
+export const rules = {points:'分潤價值配對',reserved:'保留輪值',rotate:'純輪值'};
 export const platformName = platform=>platform==='coupang'?'酷澎':'蝦皮';
 export const platformTag = platform=>`<span class="platform ${platform}">${platformName(platform)}</span>`;
 export function platformSelector(site='shopee') {
@@ -150,7 +150,7 @@ export function authPage(mode, email='', delivery='', googleEnabled=false) {
     <div class="poster">
       <div class="intro"><span class="kicker">${icon('spark')} 群組購物互助</span>
       <h1>這次換誰推薦？</h1>
-      <p>想在蝦皮或酷澎買東西？在群組提出需求，<br>讓朋友依積分和輪值，輪流推薦商品。</p></div>
+      <p>想在蝦皮或酷澎買東西？在群組提出需求，<br>讓朋友依分潤價值和輪值推薦商品。</p></div>
       ${cover()}
     </div>
     <div class="authbox">${authContent(mode,email,delivery,googleEnabled)}</div>
@@ -162,15 +162,15 @@ export function home(groups) {
   const demo = groups.find(g=>g.demo);
   return `<div class="wrap content"><div class="heading"><div><p class="kicker">${groups.length} 個群組</p><h1>我的群組</h1></div>${groupActions}</div>
    ${!demo?`<section class="welcome"><div><span class="tag">私人示範群</span><h2>一個人也能試配對</h2>
-   <p>與三位虛擬成員試用推薦、購買加分和退貨流程。<br>體驗紀錄會和你的其他群組分開保存。</p>
+   <p>與三位虛擬成員試用推薦、購買結算和退貨流程。<br>體驗紀錄會和你的其他群組分開保存。</p>
    ${btn('demo','開啟示範群'+icon('arrow'),'btn dark')}</div>${art}</section>`:''}
    ${!groups.length?`<section class="guide"><article>${icon('group')}<h3>找朋友一起加入</h3><p>建立群組後，分享限用一次的邀請碼。已有邀請碼可以直接加入。</p></article>
     <article>${icon('bag')}<h3>提出購物需求</h3><p>填入想買的商品，系統會排除自己，自動選出一位推薦人。</p></article>
-    <article>${icon('spark')}<h3>輪流取得推薦機會</h3><p>在積分模式裡，模擬訂單核准後可增加下次推薦的優先權。</p></article></section>`:
+    <article>${icon('spark')}<h3>輪流取得推薦機會</h3><p>每創造 1 元模擬分潤，可累積 1 點貢獻值，優先配對相近的需求。</p></article></section>`:
     `<div class="tiles">${groups.map((g,i)=>`<a class="card tile" href="#/group/${g.id}">
       <div class="row"><span class="mark c${i%5}">${icon(g.demo?'spark':'group')}</span>${g.task?'<span class="tag orange">有推薦任務</span>':''}${icon('right')}</div>
       <h2>${esc(g.name)}</h2><p>${g.demo?'私人示範群':g.role==='owner'?'群主':'成員'}　·　${g.count} 人　·　${rules[g.mode]}</p>
-      <div class="row tilefoot"><b>${g.points} 積分</b>${g.active?'接受推薦任務':'已暫停接案'}</div></a>`).join('')}</div>`}
+      <div class="row tilefoot"><b>${fmt(g.points)} 點貢獻值</b>${g.active?'接受推薦任務':'已暫停接案'}</div></a>`).join('')}</div>`}
     </div>`;
 }
 
@@ -188,26 +188,28 @@ function record(r,task){
     <div class="meta">${platformTag(r.platform)}<span class="tag ${isPending || state==='pending'?'orange':state==='confirmed'?'green':'gray'}">${task && isPending?'輪到你推薦':task && state==='pending'?'已交付':labels[state]}</span>
     ${isPending ? timer(r.expiresAt):stamp(r.createdAt)}</div>
     <button class="item" data-action="detail" data-id="${r.id}">${esc(r.item)}</button>
-    <p>${who}${r.rule?' · '+rules[r.rule]:''}</p></div>${action}</article>`;
+    <p>${who}${r.rule?' · '+rules[r.rule]:''}</p>${amountLine(r)}</div>${action}</article>`;
 }
 
 function stream(data,tab) {
   const pending=data.tasks.filter(r=>r.status==='assigned').length;
-  const titles = {requests:'我的需求',tasks:'推薦任務',events:'積分明細'};
-  const empty = {requests:['還沒有購物需求','新增一筆商品，就可以開始配對。'],tasks:['目前沒有推薦任務',data.group.active?'輪到你時，新任務會顯示在這裡。':'重新開啟接案，才能收到新任務。'],events:['還沒有積分異動','每一次加分、扣分和沖回都會記在這裡。']};
-  const kind={earn:'模擬訂單核准',spend:'優先推薦已交付',reverse:'退貨沖回'};
+  const titles = {requests:'我的需求',tasks:'推薦任務',events:'貢獻明細'};
+  const empty = {requests:['還沒有購物需求','新增一筆商品，就可以開始配對。'],tasks:['目前沒有推薦任務',data.group.active?'輪到你時，新任務會顯示在這裡。':'重新開啟接案，才能收到新任務。'],events:['還沒有貢獻值異動','購買與推薦核准後，可在這裡查看結算與退貨紀錄。']};
+  const kind={earn:'購買核准',spend:'推薦成交',reverse:'買家退貨扣回',restore:'推薦退貨返還'};
   const list = data[tab];
   return `<section class="card stream"><nav class="tabs" aria-label="我的紀錄">${Object.entries(titles).map(([key,title])=>
    `<a href="#/group/${data.group.id}/${key}" aria-current="${key===tab?'page':'false'}">${title}${key==='tasks'&&pending?' <b class="counter">'+pending+'</b>':''}</a>`).join('')}</nav>
     ${!list.length ? `<div class="empty">${icon(tab==='events'?'spark':'bag')}<h3>${empty[tab][0]}</h3><p>${empty[tab][1]}</p></div>`:
-      list.map(row=>tab!=='events'?record(row,tab==='tasks'):`<article class="record"><div class="grow"><small>${platformTag(row.platform)} ${stamp(row.createdAt)}　·　${kind[row.kind]}</small>
-       <h3>${esc(row.item)}</h3></div><b class="delta ${row.delta===1?'pos':''}">${row.delta===1?'+1':'−1'}</b></article>`).join('')}
+      list.map(row=>tab!=='events'?record(row,tab==='tasks'):`<article class="record"><div class="grow"><small>${platformTag(row.platform)} ${stamp(row.createdAt)}　·　${row.legacy?'舊制 · '+(row.kind==='spend'?'交付扣分':kind[row.kind]):kind[row.kind]}</small>
+       <h3>${esc(row.item)}</h3></div><b class="delta ${row.delta>0?'pos':''}">${(row.delta>0?'+':'')+fmt(row.delta)}</b></article>`).join('')}
     </section>`;
 }
 
 export function dashboard(user,data,tab) {
   const {group:g,members,queue,nextRule}=data;
   const sorted=[...queue.map(id=>members.find(m=>m.id===id)),...members.filter(m=>!queue.includes(m.id))];
+  const net = kinds => data.events.reduce((n,e)=>n+(!e.legacy && kinds.includes(e.kind)?Math.round(e.delta*100):0),0)/100;
+  const created=net(['earn','reverse']), received=-net(['spend','restore']);
   const me=members.find(m=>m.id===user.id);
   const pending=data.tasks.find(r=>r.status==='assigned');
   return `<div class="wrap content">
@@ -217,7 +219,7 @@ export function dashboard(user,data,tab) {
     </div>
     <div class="board">
       <div class="stack">
-       <section class="welcome prompt"><div><h2>今天想買什麼？</h2><p>${queue.length?'你提出需求後，預計由 '+esc(sorted[0].name)+' 推薦。':'目前沒有其他人可推薦，請等成員加入或恢復接案。'}</p>
+       <section class="welcome prompt"><div><h2>今天想買什麼？</h2><p>${queue.length?nextRule==='points'?'填入商品金額，優先配對貢獻值足夠且最接近預估分潤的群友。':'依輪值順序，預計由 '+esc(sorted[0].name)+' 推薦。':'目前沒有其他人可推薦，請等成員加入或恢復接案。'}</p>
          ${btn('compose',icon('plus')+'新增需求','btn main')}</div>${art}</section>
        ${pending && tab!=='tasks'?`<div class="alert row"><div><b>輪到你推薦了</b><p>${esc(pending.item)}　${timer(pending.expiresAt)}</p></div>${btn('task','處理任務','btn compact',pending.assignmentId)}</div>`:''}
        ${g.demo?`<div class="demo row"><p>${icon('spark')} 想試試當推薦人？</p>${btn('sample','模擬成員提需求'+icon('arrow'),'link')}</div>`:''}
@@ -225,10 +227,11 @@ export function dashboard(user,data,tab) {
       </div>
       <aside class="stack">
         <section class="card stats"><div class="row"><h2>我的紀錄</h2>${btn('rules',icon('info')+'配對規則','link')}</div>
-        <div class="numbers"><div>群內積分<strong>${g.points} <small>分</small></strong></div><div>已交付推薦<strong>${me.count} <small>次</small></strong></div></div>
+        <div class="numbers"><div>貢獻值餘額<strong>${fmt(g.points)} <small>點</small></strong></div><div>已交付推薦<strong>${me.count} <small>次</small></strong></div></div>
+        ${g.mode==='points'||g.held?`<div class="accounting"><div>可用貢獻值 <b>${fmt(g.points-g.held)} 點</b></div><div>待核對保留 <b>${fmt(g.held)} 點</b></div><div>已創造分潤 <b>NT$ ${fmt(created)}</b></div><div>已獲得分潤 <b>NT$ ${fmt(received)}</b></div><small>僅統計新制模擬分潤，已扣除退貨。</small></div>`:''}
         <div class="row accept"><b>接受推薦任務</b><button class="toggle" role="switch" aria-checked="${g.active}" aria-label="接受推薦任務" data-action="toggle"><span></span></button></div></section>
-        <section class="card lineup"><div class="row"><h2>推薦順序</h2><span class="tag">${rules[nextRule]}</span></div>
-         <p class="muted">以你為買家預覽，送出時依最新狀態配對。</p>
+        <section class="card lineup"><div class="row"><h2>群內輪序</h2><span class="tag">${rules[nextRule]}</span></div>
+         <p class="muted">以你為買家，依等候順序列出。價值配對會依每筆預估分潤調整人選。</p>
          ${sorted.map((m,i)=>`<div class="person"><span class="rank">${i<queue.length?String(i+1).padStart(2,'0'):'–'}</span>
           ${avatar(m.name,i)}<b class="grow">${esc(m.name)}${m.id===user.id?'（你）':''}</b><small>${m.id===user.id?'買家':!m.active?'暫停':m.bot?'模擬成員':m.role==='owner'?'群主':'成員'}</small></div>`).join('')}
         </section>
@@ -240,9 +243,24 @@ export function panel(title,content) {
   return `<div class="row modaltop"><h2 id="modalTitle">${esc(title)}</h2><button class="x" data-action="close" aria-label="關閉">${icon('close')}</button></div>${content}${error}`;
 }
 
+export const fmt = n => (Math.round(n*100)/100 || 0).toLocaleString('zh-TW',{maximumFractionDigits:2});
+function amountLine(r){
+  if(r.price==null)return '<p>舊制訂單 · 按原積分規則處理</p>';
+  const final=r.commission==null?'':r.outcome==='reversed'?' · 已退貨，全額沖回':' · 核准分潤 NT$ '+fmt(r.commission);
+  return `<p>商品 NT$ ${fmt(r.price)} · 預估分潤 NT$ ${fmt(r.estimate)}${final}</p>`;
+}
+export function priceInput(price='',paid=false) {
+  return `<label>${paid?'模擬實付金額':'商品總額'}（NT$）<input type="number" inputmode="numeric" required name="${paid?'paid':'price'}" min="1" max="${paid?price:10000000}" step="1" value="${esc(price)}" placeholder="請填整數金額"></label>
+    <p class="help" aria-live="polite" id="estimate">${amountHint(price,paid)}</p>`;
+}
+export function amountHint(price,paid){
+  return price>0?'模擬分潤率 5% · '+(paid?'核准':'預估')+'分潤 NT$ '+fmt(price/20):'模擬分潤率 5% · 輸入金額後試算';
+}
+
 export function compose(r={}) {
   return `<form id="compose">${platformSelector(r.platform)}
     <label>商品名稱<input required name="item" maxlength="100" placeholder="例如 無香洗衣精補充包" value="${esc(r.item)}"></label>
+    ${priceInput(r.price??'')}
     <label>商品原址 <small>選填</small><input name="url" type="url" maxlength="2048" placeholder="https://shopee.tw/product/123/456" value="${esc(r.url)}"></label>
     <p class="help">可只填商品名稱。網址須為所選平台的台灣完整商品頁，不支援短網址。</p>
     <label>規格與備註 <small>選填</small><textarea name="note" maxlength="300" rows="3" placeholder="尺寸、容量或數量">${esc(r.note)}</textarea></label>
@@ -253,13 +271,14 @@ export function compose(r={}) {
 export function product(r){
   return `<div class="product">${platformTag(r.platform)} <span class="tag">${rules[r.rule]||labels[r.status]}</span><h3>${esc(r.item)}</h3>
    <p>${esc(r.buyerName)} 想買${r.providerName?' · '+esc(r.providerName)+' 推薦':''}</p>
+   ${amountLine(r)}
    ${r.note?`<p class="note">${esc(r.note)}</p>`:''}${r.url?`<small>${esc(r.url)}</small>`:''}</div>`;
 }
 
 export function checkout(r) {
-  const opts=[['confirmed','模擬購買成功','訂單通過核准，且確認由本人購買。'],['unknown','無法確認買家','連結有成交，但無法證明是你購買。'],['rejected','未購買或取消','不會增加積分。']];
+  const opts=[['confirmed','模擬購買成功','訂單通過核准，且確認由本人購買。'],['unknown','無法確認買家','連結有成交，但無法證明是你購買。'],['rejected','未購買或取消','不會異動貢獻值。']];
   return product(r)+`<p class="muted">這是站內測試連結，不會向${platformName(r.platform)}送出訂單或產生金流。</p>`+
-    (r.outcome==='pending'?opts.map(([id,label,desc])=>btn('outcome',`<span>${label}<small>${desc}</small></span>${icon('right')}`,'option',id)).join(''):
+    (r.outcome==='pending'?(r.price!=null?priceInput(r.price,true):'')+opts.map(([id,label,desc])=>btn('outcome',`<span>${label}<small>${desc}</small></span>${icon('right')}`,'option',id)).join(''):
       `<p class="result">本筆結果為「${labels[r.outcome]}」。</p>`);
 }
 

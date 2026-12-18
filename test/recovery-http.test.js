@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { accounts } from '../lib/accounts.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -97,7 +99,7 @@ test('信箱登入後重設密碼，輸入錯誤可重試，完成時各裝置�
   });
 });
 
-for (const version of [1,2]) test(`第 ${version} 版資料庫升級至第 3 版後可找回密碼，原會員、群組、訂單與積分完整保留`, async t => {
+for (const version of [1,2,3]) test(`第 ${version} 版資料庫升級至第 4 版後可找回密碼，原會員、群組、訂單與積分完整保留`, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'wool-recovery-'));
   const dbPath = join(dir, 'migration.sqlite');
   // 僅開啟這次測試新建的暫存檔，修改結構前先關閉 HTTP 服務。
@@ -105,22 +107,25 @@ for (const version of [1,2]) test(`第 ${version} 版資料庫升級至第 3 版
     const db = new DatabaseSync(dbPath);
     try { fn(db); } finally { db.close(); }
   }
-  let user, group, before;
+  let user;
+  const group = 'groups/g';
   try {
-    await withSite(t, async ({ browser }) => {
-      const member = browser();
-      user = (await member('register', account)).user;
-      group = 'groups/' + (await member('groups', { demo: true, mode: 'points' })).id;
-      const { id } = await member(group + '/requests', { item: '咖啡豆', platform: 'coupang' }, 'sample');
-      await member(group + '/requests/' + id + '/outcome', { outcome: 'confirmed' });
-      before = await member(group);
-      assert.equal(before.group.points, 1);
-    }, dbPath);
-    inDatabase(db => {
-      db.exec('DROP TABLE google_identities');
-      if (version === 1) db.exec('DROP TABLE password_resets');
+    // 用真正的舊版結構與舊制觸發器產生資料，不以新版回填版本號。
+    const db = new DatabaseSync(dbPath);
+    try {
+      const migrations = readFileSync(new URL('../lib/schema.sql', import.meta.url), 'utf8').split(/^-- @migration\s*$/m);
+      for (const migration of migrations.slice(0,version)) db.exec(migration);
       db.exec('PRAGMA user_version=' + version);
-    });
+      user = (await accounts(db).register(account)).user;
+      db.exec(`INSERT INTO groups(id,name,mode) VALUES ('g','團購群','points');
+        INSERT INTO users(id,display_name,bot) VALUES ('bot','小麥',1);
+        INSERT INTO members(group_id,user_id,turn) SELECT 'g',id,bot FROM users;
+        INSERT INTO requests(group_id,request_id,buyer_id,item,idempotency_key)
+          SELECT 'g','old',id,'咖啡豆','sample' FROM users WHERE bot=0;
+        INSERT INTO assignments(group_id,request_id,provider_id,expires_at,rule) VALUES ('g','old','bot',unixepoch()+120,'points');
+        UPDATE assignments SET status='delivered';
+        UPDATE outcomes SET status='confirmed';`);
+    } finally { db.close(); }
 
     await withSite(t, async ({ browser, receive }) => {
       const member = browser();
@@ -130,10 +135,18 @@ for (const version of [1,2]) test(`第 ${version} 版資料庫升級至第 3 版
       const profile = await member('login', { email: account.email, password: newPassword });
       assert.deepEqual(profile.user, user);
       const after = await member(group);
-      for (const key of ['group', 'members', 'requests', 'events']) assert.deepEqual(after[key], before[key]);
+      assert.equal(after.group.points,1);
+      assert.equal(after.members.length,2);
+      assert.equal(after.requests[0].item,'咖啡豆');
+      assert.equal(after.events[0].legacy,1);
+      const { id } = await member(group + '/requests',{ item:'新訂單', price:400 },'new');
+      await member(group + '/requests/' + id + '/outcome',{ outcome:'confirmed' });
+      assert.equal((await member(group)).group.points,21);
+      await member(group + '/requests/old/outcome',{ outcome:'reversed' });
+      assert.equal((await member(group)).group.points,20);
     }, dbPath);
     inDatabase(db => {
-      assert.equal(db.prepare('PRAGMA user_version').get().user_version, 3);
+      assert.equal(db.prepare('PRAGMA user_version').get().user_version, 4);
       assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='password_resets'").get());
       assert.equal(db.prepare('SELECT COUNT(*) AS n FROM google_identities').get().n,0);
       assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);

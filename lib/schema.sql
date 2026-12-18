@@ -237,3 +237,85 @@ CREATE TABLE IF NOT EXISTS google_identities (
   sub TEXT NOT NULL UNIQUE CHECK (length(sub) BETWEEN 1 AND 255),
   linked_at INTEGER NOT NULL DEFAULT (unixepoch())
 ) STRICT;
+
+-- @migration
+-- 第 4 版。舊訂單沒有商品金額，沿用舊帳。新訂單以整數元輸入，分潤以百分之一元記帳。
+ALTER TABLE requests ADD COLUMN price INTEGER CHECK(price BETWEEN 1 AND 10000000);
+ALTER TABLE requests ADD COLUMN estimate INTEGER GENERATED ALWAYS AS (price * 5) VIRTUAL;
+ALTER TABLE outcomes ADD COLUMN paid INTEGER CHECK(paid BETWEEN 1 AND 10000000);
+ALTER TABLE outcomes ADD COLUMN commission INTEGER GENERATED ALWAYS AS (paid * 5) VIRTUAL;
+CREATE TRIGGER fixed_price BEFORE UPDATE OF price ON requests
+WHEN NEW.price IS NOT OLD.price
+BEGIN SELECT RAISE(ABORT,'送出後不能變更商品金額'); END;
+CREATE TRIGGER check_paid BEFORE UPDATE ON outcomes
+WHEN (OLD.status='confirmed' AND NEW.paid IS NOT OLD.paid)
+  OR (NEW.status NOT IN ('confirmed','reversed') AND NEW.paid IS NOT NULL)
+  OR (NEW.status='confirmed' AND NOT EXISTS (
+    SELECT 1 FROM requests r WHERE r.group_id=NEW.group_id AND r.request_id=NEW.request_id
+    AND ((r.price IS NULL AND NEW.paid IS NULL) OR NEW.paid BETWEEN 1 AND r.price)))
+BEGIN SELECT RAISE(ABORT,'實付金額與訂單不符'); END;
+
+-- 交付只移動輪序。僅舊版未完成的單繼續走舊制觸發器。
+DROP TRIGGER deliver;
+CREATE TRIGGER deliver AFTER UPDATE OF status ON assignments WHEN NEW.status='delivered'
+BEGIN
+  UPDATE requests SET status='delivered' WHERE group_id=NEW.group_id AND request_id=NEW.request_id;
+  INSERT INTO outcomes(group_id,request_id) VALUES (NEW.group_id,NEW.request_id);
+  UPDATE members SET turn=(SELECT MAX(turn)+1 FROM members WHERE group_id=NEW.group_id)
+    WHERE group_id=NEW.group_id AND user_id=NEW.provider_id;
+  INSERT INTO point_events(group_id,request_id,user_id,kind,delta)
+    SELECT m.group_id,r.request_id,m.user_id,'spend',-1 FROM members m JOIN requests r USING(group_id)
+    WHERE m.group_id=NEW.group_id AND m.user_id=NEW.provider_id AND NEW.rule='points'
+      AND m.points>0 AND r.request_id=NEW.request_id AND r.price IS NULL;
+END;
+DROP TRIGGER award;
+CREATE TRIGGER award AFTER UPDATE OF status ON outcomes WHEN NEW.status='confirmed' AND NEW.paid IS NULL
+BEGIN
+  INSERT INTO point_events(group_id,request_id,user_id,kind,delta)
+    SELECT r.group_id,r.request_id,r.buyer_id,'earn',1 FROM requests r
+    JOIN assignments a USING (group_id,request_id)
+    JOIN members m ON m.group_id=r.group_id AND m.user_id=r.buyer_id
+    WHERE r.group_id=NEW.group_id AND r.request_id=NEW.request_id
+      AND a.status='delivered' AND a.rule IN ('points','reserved') AND m.points<3;
+END;
+
+-- 每筆核准或沖回只寫一次，雙方明細從同一筆分潤產生，避免兩邊不平衡。
+CREATE TABLE settlements (
+  group_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('confirmed','reversed')),
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  PRIMARY KEY(group_id,request_id,state),
+  FOREIGN KEY(group_id,request_id) REFERENCES outcomes(group_id,request_id)
+) STRICT;
+CREATE TRIGGER settle_value AFTER UPDATE OF status ON outcomes
+WHEN NEW.paid IS NOT NULL AND NEW.status IN ('confirmed','reversed')
+  AND EXISTS (SELECT 1 FROM assignments WHERE group_id=NEW.group_id AND request_id=NEW.request_id
+    AND status='delivered' AND rule<>'rotate')
+BEGIN
+  INSERT INTO settlements(group_id,request_id,state) VALUES (NEW.group_id,NEW.request_id,NEW.status);
+END;
+CREATE TRIGGER immutable_settlement BEFORE UPDATE ON settlements
+BEGIN SELECT RAISE(ABORT,'結算紀錄不可修改'); END;
+CREATE TRIGGER keep_settlement BEFORE DELETE ON settlements
+BEGIN SELECT RAISE(ABORT,'結算紀錄不可刪除'); END;
+
+CREATE VIEW ledger AS
+  SELECT group_id,request_id,user_id,created_at,kind,delta*100 AS cents,0 AS version,rowid AS seq FROM point_events
+  UNION ALL
+  SELECT s.group_id,s.request_id,CASE side WHEN 1 THEN r.buyer_id ELSE a.provider_id END,s.created_at,
+    CASE WHEN side=1 THEN iif(state='confirmed','earn','reverse') ELSE iif(state='confirmed','spend','restore') END,
+    side * iif(state='confirmed',o.commission,-o.commission),1,s.rowid
+  FROM settlements s JOIN outcomes o USING(group_id,request_id) JOIN requests r USING(group_id,request_id)
+    JOIN assignments a USING(group_id,request_id) CROSS JOIN (SELECT 1 AS side UNION ALL SELECT -1)
+  WHERE a.status='delivered';
+
+-- 待核對的分潤先保留，以免同一筆可用額重複配對。
+CREATE VIEW balances AS
+  SELECT m.group_id,m.user_id,
+    coalesce((SELECT sum(cents) FROM ledger l WHERE l.group_id=m.group_id AND l.user_id=m.user_id),0) AS balance,
+    coalesce((SELECT sum(r.estimate) FROM assignments a JOIN requests r USING(group_id,request_id)
+      JOIN outcomes o USING(group_id,request_id)
+      WHERE a.group_id=m.group_id AND a.provider_id=m.user_id AND a.rule<>'rotate'
+        AND a.status='delivered' AND o.status='pending'),0) AS held
+  FROM members m;

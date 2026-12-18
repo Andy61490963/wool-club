@@ -6,7 +6,7 @@ import { resolve, dirname, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { accounts } from './lib/accounts.js';
 import { googleFlow, googleProvider } from './lib/google.js';
-import { market } from './lib/market.js';
+import { market, amount } from './lib/market.js';
 import { localMailbox, resendSender, appsScriptMailer } from './lib/mail.js';
 import { check, SiteError, transaction } from './lib/common.js';
 
@@ -256,7 +256,7 @@ export function createSite({
       else if(/^members\/[\w-]+\/remove$/.test(action)) auth.remove(gid,uid,parts[1]);
       else if(action === 'requests') response = shop.create(gid,uid,body,key);
       else if(/^requests\/[\w-]+\/cancel$/.test(action)) shop.cancel(gid,uid,parts[1]);
-      else if(/^requests\/[\w-]+\/outcome$/.test(action)) shop.settle(gid,uid,parts[1],body.outcome);
+      else if(/^requests\/[\w-]+\/outcome$/.test(action)) shop.settle(gid,uid,parts[1],body.outcome,body.paid);
       else if(/^tasks\/\d+\/(decline|deliver)$/.test(action)) shop.act(gid,uid,Number(parts[1]),parts[2]);
       else if(action === 'sample') {
         // 只有私人示範群主能讓虛擬會員發出一筆需求，不能冒用真人。
@@ -264,16 +264,17 @@ export function createSite({
         check(group.group.demo && group.group.role === 'owner',403,'僅可在私人示範群操作');
         const bots = group.members.filter(m=>m.bot && m.active);
         check(bots.length,409,'沒有可用的模擬成員');
-        const previous = key && db.prepare('SELECT request_id AS id, platform FROM requests r JOIN users u ON r.buyer_id=u.id WHERE r.group_id=? AND u.bot=1 AND r.idempotency_key=?').get(gid,key);
+        const price = amount(body.price === undefined ? 200 : body.price);
+        const previous = key && db.prepare('SELECT request_id AS id, platform, price FROM requests r JOIN users u ON r.buyer_id=u.id WHERE r.group_id=? AND u.bot=1 AND r.idempotency_key=?').get(gid,key);
         const platform = body.platform === undefined ? 'shopee' : body.platform;
         if (previous) {
-          check(previous.platform === platform,409,'這筆示範需求已選擇其他平台');
+          check(previous.platform === platform && previous.price === price,409,'這筆示範需求的金額或平台不同');
           return {id:previous.id};
         }
         const index = db.prepare('SELECT count(*) AS n FROM requests r JOIN users u ON r.buyer_id=u.id WHERE r.group_id=? AND u.bot=1').get(gid).n;
         const buyer = bots[index % bots.length];
         const item = ['手沖咖啡濾紙','廚房紙巾','無糖燕麥奶','棉質浴巾'][index%4];
-        response = shop.create(gid,buyer.id,{item,platform,note:'體驗用商品，無須實際購買。'},key || randomUUID());
+        response = shop.create(gid,buyer.id,{item,platform,price,note:'體驗用商品，無須實際購買。'},key || randomUUID());
       } else check(false,404,'找不到功能');
       shop.tick(gid);
       return response || {ok:true};

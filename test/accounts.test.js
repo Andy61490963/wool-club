@@ -66,7 +66,7 @@ test('示範群專屬三位虛擬成員，只有本人可進入且不能邀請�
   const { id } = tx(() => api.create('a',{ demo:true }));
   const view = api.view(id,'a');
   assert.deepEqual(view.group,{
-    id,name:'體驗互助社',mode:'points',role:'owner',active:true,points:0,demo:true,count:4
+    id,name:'體驗互助社',mode:'points',role:'owner',active:true,points:0,held:0,demo:true,count:4
   });
   assert.equal(view.members[0].id,'a');
   assert.deepEqual(view.members.map(m => m.turn),[0,1,2,3]);

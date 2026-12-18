@@ -74,7 +74,7 @@ test('註冊、登出、重新登入後仍看得到群組與需求，其他瀏�
   const { user } = await member.register('小安', 'ann');
   const { id } = await member.post('/groups', { name: '日用品互助社', mode: 'points', demo: false });
   const group = '/groups/' + id;
-  await member.post(group + '/requests', { item: '洗衣精' }, 'request-one');
+  await member.post(group + '/requests', { price: 20, item: '洗衣精' }, 'request-one');
   assert.equal((await browser().get('/me')).user, null);
   await member.post('/logout');
   assert.equal((await member.get('/me')).user, null);
@@ -110,8 +110,8 @@ test('單次邀請只核銷一次，改派後舊推薦者不能交付，排隊�
   await replacement.post('/join', { code: await invite() });
   assert.equal((await host.get(group)).members.length, 3);
 
-  const { id: one } = await host.post(group + '/requests', { item: '濾紙' }, 'paper');
-  const { id: two } = await host.post(group + '/requests', { item: '濾杯' }, 'dripper');
+  const { id: one } = await host.post(group + '/requests', { price: 20, item: '濾紙' }, 'paper');
+  const { id: two } = await host.post(group + '/requests', { price: 20, item: '濾杯' }, 'dripper');
   const tasks = (await initial.get(group)).tasks;
   assert.equal(tasks.length, 1);
   assert.equal(tasks[0].id, one);
@@ -133,7 +133,7 @@ test('單次邀請只核銷一次，改派後舊推薦者不能交付，排隊�
   assert.equal((await host.get(group)).group.points, 0);
 });
 
-test('三人積分配對會跳過本人、隔離購物資料、抵擋重送，花掉的積分退貨時只沖回一次', async t => {
+test('三人貢獻值配對會跳過本人、隔離購物資料、抵擋重送，花掉的貢獻值退貨時只沖回一次', async t => {
   const { browser } = await start(t);
   const a = browser(), b = browser(), c = browser();
   const { user: alice } = await a.register('阿哲', 'a');
@@ -146,11 +146,11 @@ test('三人積分配對會跳過本人、隔離購物資料、抵擋重送，�
     await member.post('/join', { code });
   }
   const submit = () => c.post(group + '/requests', {
-    item: '浴巾', note: '深藍色', url: 'https://shopee.tw/product/123/456'
+    price: 20, item: '浴巾', note: '深藍色', url: 'https://shopee.tw/product/123/456'
   }, 'towel');
   const [one, duplicate] = await Promise.all([submit(), submit()]);
   assert.equal(duplicate.id, one.id);
-  await refused(c.post(group + '/requests', { item: '其他品項' }, 'towel'));
+  await refused(c.post(group + '/requests', { price: 20, item: '其他品項' }, 'towel'));
   assert.equal((await c.get(group)).requests.length, 1);
   const [task] = (await a.get(group)).tasks;
   assert.equal(task.buyerId, carol.id);
@@ -172,17 +172,19 @@ test('三人積分配對會跳過本人、隔離購物資料、抵擋重送，�
   assert.deepEqual(credited.events.map(e => e.delta), [1]);
 
   // 依輪序應先輪到小晴，但小安剛取得優先分。
-  await a.post(group + '/requests', { item: '衛生紙' }, 'tissue');
+  await a.post(group + '/requests', { price: 20, item: '衛生紙' }, 'tissue');
   const [priority] = (await c.get(group)).tasks;
   assert.equal(priority.providerId, carol.id);
   assert.equal(priority.rule, 'points');
   await c.post(group + '/tasks/' + priority.assignmentId + '/deliver');
-  assert.equal((await c.get(group)).group.points, 0);
+  assert.equal((await c.get(group)).group.points, 1);
+  assert.equal((await c.get(group)).group.held, 1);
   await a.post(group + '/requests/' + priority.id + '/outcome', { outcome: 'confirmed' });
-  assert.equal((await a.get(group)).group.points, 1);
+  assert.equal((await a.get(group)).group.points, 0);
+  assert.equal((await c.get(group)).group.points, 0);
 
-  // 第三次交付保留輪值，不受阿哲的正分影響。
-  await c.post(group + '/requests', { item: '咖啡豆' }, 'coffee');
+  // 第三次交付保留輪值，不受貢獻值影響。
+  await c.post(group + '/requests', { price: 20, item: '咖啡豆' }, 'coffee');
   const [reserved] = (await b.get(group)).tasks;
   assert.equal(reserved.providerId, bob.id);
   assert.equal(reserved.rule, 'reserved');
@@ -210,7 +212,7 @@ test('私人示範群可單人試買與接單，模擬連結留在站內，不�
   await refused(friend.post(demo + '/sample'));
   await refused(member.post(demo + '/invites'));
   await refused(member.post(real + '/sample'));
-  await member.post(demo + '/requests', { item: '咖啡豆' }, 'sample-purchase');
+  await member.post(demo + '/requests', { price: 20, item: '咖啡豆' }, 'sample-purchase');
   const { members, requests: [purchase] } = await member.get(demo);
   assert.ok(members.some(m => m.bot && m.id === purchase.providerId));
   assert.equal(purchase.status, 'delivered');
@@ -218,7 +220,7 @@ test('私人示範群可單人試買與接單，模擬連結留在站內，不�
   assert.match(purchase.link, /^#\//);
   await member.post(demo + '/requests/' + purchase.id + '/outcome', { outcome: 'confirmed' });
   assert.equal((await member.get(demo)).group.points, 1);
-  await member.post(demo + '/sample', {}, 'sample-task');
+  await member.post(demo + '/sample', { price: 20 }, 'sample-task');
   const [task] = (await member.get(demo)).tasks;
   assert.equal(task.providerId, user.id);
   assert.equal(task.status, 'assigned');
@@ -233,23 +235,23 @@ test('私人示範群可單人試買與接單，模擬連結留在站內，不�
   assert.deepEqual(untouched.tasks, []);
 });
 
-test('同群的蝦皮與台灣酷澎可互用積分，需求、任務及積分明細各保留原平台，重送不重複派單', async t => {
+test('同群的蝦皮與台灣酷澎可互用貢獻值，需求、任務及貢獻值明細各保留原平台，重送不重複派單', async t => {
   const { browser } = await start(t);
   const member = browser();
   await member.register('小荷', 'lotus');
-  // 各用一個新群組驗證兩個方向，讓第二次交付固定是積分優先場次。
+  // 各用一個新群組驗證兩個方向，讓第二次交付固定是價值配對場次。
   for (const [buy, recommend] of [['shopee', 'coupang'], ['coupang', 'shopee']]) {
     const { id } = await member.post('/groups', { demo: true, mode: 'points', name: '跨站測試群' + buy });
     const group = '/groups/' + id;
-    const purchase = await member.post(group + '/requests', { item: '廚房紙巾', platform: buy }, 'purchase');
-    await refused(member.post(group + '/requests', { item: '廚房紙巾', platform: recommend }, 'purchase'));
+    const purchase = await member.post(group + '/requests', { price: 20, item: '廚房紙巾', platform: buy }, 'purchase');
+    await refused(member.post(group + '/requests', { price: 20, item: '廚房紙巾', platform: recommend }, 'purchase'));
     const settle = group + '/requests/' + purchase.id + '/outcome';
     await member.post(settle, { outcome: 'confirmed' });
     const credited = await member.get(group);
     assert.equal(credited.requests[0].platform, buy);
     assert.equal(credited.group.points, 1);
 
-    const sample = () => member.post(group + '/sample', { platform: recommend }, 'same-task');
+    const sample = () => member.post(group + '/sample', { price: 20, platform: recommend }, 'same-task');
     const [first, retry] = await Promise.all([sample(), sample()]);
     assert.ok(first.id);
     assert.equal(retry.id, first.id);
@@ -281,7 +283,7 @@ test('檔案型 SQLite 在服務重啟後保留兩位會員的登入狀態、需
   const group = '/groups/' + id;
   const { code } = await buyer.post(group + '/invites');
   await provider.post('/join', { code });
-  const { id: requestId } = await buyer.post(group + '/requests', { item: '海苔' }, 'seaweed');
+  const { id: requestId } = await buyer.post(group + '/requests', { price: 20, item: '海苔' }, 'seaweed');
   const [task] = (await provider.get(group)).tasks;
   await provider.post(group + '/tasks/' + task.assignmentId + '/deliver');
   const confirm = () => buyer.post(group + '/requests/' + requestId + '/outcome', { outcome: 'confirmed' });

@@ -1,0 +1,38 @@
+name: 網站驗證
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: 網站與資料庫測試
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          cache: npm
+      - name: 安裝鎖定版本
+        run: npm ci
+      - name: 檢查瀏覽器程式語法
+        run: node --check public/site.js && node --check public/views.js
+      - name: 執行完整測試
+        run: npm test
+      - name: 安裝 Chromium
+        run: npx playwright install --with-deps --only-shell chromium
+      - name: 驗證桌面與手機購物流程
+        run: npm run test:browser
